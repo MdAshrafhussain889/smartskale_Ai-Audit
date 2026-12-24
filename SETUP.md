@@ -47,6 +47,9 @@ DATABASE_URL=sqlite:///./audit.db
 ALLOWED_ORIGINS=*
 VITE_API_BASE_URL=http://localhost:8000
 AGENT_AUDIT_API_URL=http://localhost:8000/api/agent-audit/events
+# Shared secret authenticating service clients (CLI audit hooks, agents) to ingestion
+# endpoints. Generate with: python -c "import secrets; print(secrets.token_hex(32))"
+SERVICE_API_KEY=
 ```
 
 ### 1.2 Install Python Dependencies
@@ -104,6 +107,10 @@ For development, the frontend reads `VITE_API_BASE_URL` from `.env` during build
 echo "VITE_API_BASE_URL=http://localhost:8000" > .env.local
 ```
 
+> **Production:** `VITE_API_BASE_URL` is **required**. `vite build` aborts when it
+> is unset in production mode, so a misconfigured Vercel project fails at deploy
+> time instead of shipping a UI that silently calls `localhost:8000`.
+
 ### 2.3 Start Development Server
 
 ```bash
@@ -144,10 +151,11 @@ AGENT_AUDIT_API_URL=http://localhost:8000/api/agent-audit/events
 OPENWEATHER_API_KEY=  # Optional (uses mock data if not set)
 ```
 
-**Important:** The Travel Planner Agent POSTs events to the backend WITHOUT authentication. This is intentional:
-- ✅ **Autonomous agents can freely log their activities** (no token needed to POST)
-- ✅ **Only authenticated users can VIEW the events** (authentication required for GET)
-- This allows agents to audit themselves without managing complex credentials
+**Authentication:** The backend now requires every ingestion call to authenticate. Set the shared service key on **both** sides:
+1. **Backend `.env`** — `SERVICE_API_KEY=<secret>` (root `.env`; also honors `AGENT_AUDIT_TOKEN`)
+2. **Agent environment** — `AGENT_AUDIT_TOKEN=<same secret>` (the agent already sends it as `Authorization: Bearer`)
+
+Without a matching key, `POST /api/agent-audit/events` returns `401`, and viewing events via GET requires a compliance-officer or reviewer role.
 
 ### 3.3 Start the Streamlit App
 
@@ -219,6 +227,15 @@ Before assuming everything works:
 6. ✅ **See audit logs?**
    - Go to frontend http://localhost:5173
    - Click **Database Viewer** to see all audit trails
+
+7. ✅ **Automated backend tests pass?**
+   ```bash
+   cd backend
+   python -m pytest
+   ```
+   Tests always run against a local SQLite database (see `backend/conftest.py`),
+   so `backend/.env`'s real `DATABASE_URL` (e.g. Postgres) is never touched.
+   CI runs this on every push/PR.
 
 ---
 
@@ -303,6 +320,8 @@ Before assuming everything works:
    cd frontend
    VITE_API_BASE_URL=https://your-backend-url npm run build
    ```
+   On Vercel, set the `VITE_API_BASE_URL` project environment variable — the
+   build fails if it is missing, so a broken deploy is caught at build time.
 
 2. Deploy `frontend/dist` folder to:
    - Vercel, Netlify, GitHub Pages, or your server

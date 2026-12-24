@@ -1,0 +1,27 @@
+AI Audit Trail - Shadow Detector Extension (v0.5.0 - Claude only)
+============================================================
+
+INSTALLATION
+1. Unzip this folder anywhere on your computer.
+2. Open Chrome and go to:  chrome://extensions
+3. Turn ON "Developer mode" (toggle in the top-right corner).
+4. Click "Load unpacked" and select this folder.
+5. Click the extension icon in the Chrome toolbar.
+
+SIGN IN
+Use the account credentials provided by your organization administrator.
+
+When the popup shows "Detector: Active", the extension is logging Claude AI
+usage (claude.ai) to your organization's audit trail automatically.
+
+NOTES
+- No configuration required; it always connects to the shared deployed
+  backend automatically. Just sign in and start using claude.ai.
+- Works only in Google Chrome / Chromium-based browsers.
+- Capture works via a background script that runs only on claude.ai pages
+  to read chat messages as they're sent/received. No Chrome "debugger"
+  banner is shown — this is silent by design.
+- If you go offline or sign out mid-session, captures are queued locally
+  (see "queued: N" in the popup) and sent automatically once you're back
+  online / signed back in — nothing is lost.
+- This is a proof-of-concept tool for demonstration purposes.

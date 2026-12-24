@@ -25,7 +25,7 @@ export function NavBar() {
 
         {/* Enterprise Brand */}
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0F172A] text-white shadow-md">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-navy text-white shadow-md">
             <Shield className="h-5 w-5" />
           </div>
           <div className="flex flex-col">
@@ -40,11 +40,11 @@ export function NavBar() {
 
         {/* Action Center & Profile */}
         <div className="flex items-center gap-4">
-          <button className="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:ring-2 focus-visible:ring-primary">
+          <button aria-label="Notifications" className="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:ring-2 focus-visible:ring-primary">
             <Bell className="h-4 w-4" />
             <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-red-500 border border-white"></span>
           </button>
-          <button className="flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:ring-2 focus-visible:ring-primary">
+          <button aria-label="Settings" className="flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:ring-2 focus-visible:ring-primary">
             <Settings className="h-4 w-4" />
           </button>
 

@@ -23,9 +23,11 @@ def create_audit_log_entry(
     duration_ms: int = None,
     exit_code: int = None,
     hostname: str = None,
+    conversation_id: str = None,
     prompt_tokens: int = None,
     completion_tokens: int = None,
     cost_per_response: float = None,
+    client_event_id: str = None,
     db: Session = None,
 ) -> AuditLogEntry:
     if db is None:
@@ -38,7 +40,14 @@ def create_audit_log_entry(
         response_id = str(uuid.uuid4())
         timestamp_utc = datetime.now(timezone.utc).isoformat()
 
-        last_entry = db.query(AuditLogEntry).order_by(AuditLogEntry.id.desc()).first()
+        # FOR UPDATE locks the latest row so concurrent writers serialize on
+        # Postgres and cannot read the same prev_hash. SQLite ignores it.
+        last_entry = (
+            db.query(AuditLogEntry)
+            .order_by(AuditLogEntry.id.desc())
+            .with_for_update()
+            .first()
+        )
         prev_hash = "GENESIS" if last_entry is None else last_entry.entry_hash
 
         entry_fields = {
@@ -81,6 +90,8 @@ def create_audit_log_entry(
             duration_ms=duration_ms,
             exit_code=exit_code,
             hostname=hostname,
+            conversation_id=conversation_id,
+            client_event_id=client_event_id,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             cost_per_response=cost_per_response,

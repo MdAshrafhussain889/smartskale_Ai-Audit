@@ -4,7 +4,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ArrowLeft, Loader2, ShieldAlert } from 'lucide-react'
 import { useAuth } from './AuthContext'
-import { API_BASE_URL } from './config'
+import { apiFetch, throwApiError } from './api'
+import type { AuditEntry } from './types'
 
 function truncateWords(text: string, max: number): string {
   if (!text) return ''
@@ -16,27 +17,6 @@ function truncateWords(text: string, max: number): string {
     result += '\n```'
   }
   return result + '...'
-}
-
-type AuditEntry = {
-  id: number
-  response_id: string
-  timestamp_utc: string
-  source_type: string
-  user_id: string
-  user_display_name: string
-  ai_system: string
-  model_version: string
-  input_text: string
-  input_source: string
-  policy_invoked: string
-  reasoning_summary: string
-  output_text: string
-  downstream_action: string
-  parent_response_id: string | null
-  cost_per_response: number | null
-  prev_hash: string
-  entry_hash: string
 }
 
 export function Certificate() {
@@ -57,11 +37,11 @@ export function Certificate() {
       setIsLoading(true)
       setError('')
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/audit-logs/${response_id}`,
-          { headers: { Authorization: `Bearer ${token}` } }
+        const response = await apiFetch(
+          `/api/audit-logs/${response_id}`,
+          token
         )
-        if (!response.ok) throw new Error('Entry not found')
+        if (!response.ok) await throwApiError(response, 'Entry not found')
         const data = await response.json()
         setEntry(data)
       } catch (err) {
@@ -76,7 +56,7 @@ export function Certificate() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-[#F4F7FB] p-8">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-surface p-8">
         <div className="flex flex-col items-center gap-3 text-slate-500">
           <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
           <p className="text-sm font-medium">Loading official audit record...</p>
@@ -87,7 +67,7 @@ export function Certificate() {
 
   if (error) {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#F4F7FB] p-8">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-surface p-8">
         <div className="flex max-w-md flex-col items-center gap-4 rounded-2xl border border-red-200 bg-white p-8 text-center shadow-sm">
           <div className="rounded-full bg-red-50 p-3">
             <ShieldAlert className="h-8 w-8 text-red-600" />
@@ -110,7 +90,7 @@ export function Certificate() {
   if (!entry) return null
 
   return (
-    <div className="min-h-[100dvh] bg-[#F4F7FB] p-4 py-8 md:p-8 lg:py-12">
+    <div className="min-h-[100dvh] bg-surface p-4 py-8 md:p-8 lg:py-12">
       <div className="certificate-document mx-auto w-full max-w-4xl bg-white border border-slate-200 shadow-sm p-6 md:p-12">
 
         {/* Header */}
@@ -119,7 +99,7 @@ export function Certificate() {
             {/* Gold Seal Icon */}
             <svg
               aria-hidden="true"
-              className="certificate-seal h-12 w-12 shrink-0 text-[#C8A96A]"
+              className="certificate-seal h-12 w-12 shrink-0 text-gold"
               viewBox="0 0 48 48"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
@@ -155,7 +135,7 @@ export function Certificate() {
         <div className="space-y-6">
 
           {/* Entry Identity */}
-          <div className="rounded-xl border border-slate-200 p-5 md:p-6">
+          <div className="break-inside-avoid rounded-xl border border-slate-200 p-5 md:p-6">
             <h2 className="mb-4 text-sm font-bold text-slate-900">Entry Identity</h2>
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               <div>
@@ -174,7 +154,7 @@ export function Certificate() {
           </div>
 
           {/* User & System Section */}
-          <div className="rounded-xl border border-slate-200 p-5 md:p-6">
+          <div className="break-inside-avoid rounded-xl border border-slate-200 p-5 md:p-6">
             <h2 className="mb-4 text-sm font-bold text-slate-900">User & System</h2>
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               <div>
@@ -205,7 +185,7 @@ export function Certificate() {
           </div>
 
           {/* Policy Section */}
-          <div className="rounded-xl border border-slate-200 p-5 md:p-6">
+          <div className="break-inside-avoid rounded-xl border border-slate-200 p-5 md:p-6">
             <h2 className="mb-4 text-sm font-bold text-slate-900">
               Policy & Governance
             </h2>
@@ -216,7 +196,7 @@ export function Certificate() {
           </div>
 
           {/* Content Section */}
-          <div className="space-y-4 rounded-xl border border-slate-200 p-5 md:p-6">
+          <div className="break-inside-avoid space-y-4 rounded-xl border border-slate-200 p-5 md:p-6">
             <h2 className="text-sm font-bold text-slate-900">Content</h2>
 
             <div>
@@ -253,21 +233,21 @@ export function Certificate() {
           </div>
 
           {/* Integrity Section (Gold Theme) */}
-          <div className="space-y-4 rounded-xl border border-[#e8d5aa] border-l-4 border-l-[#C8A96A] bg-[#fdfaf3] p-5 md:p-6">
+          <div className="break-inside-avoid space-y-4 rounded-xl border border-gold-soft border-l-4 border-l-gold bg-gold-bg p-5 md:p-6">
             <h2 className="text-sm font-bold text-slate-900">
               Integrity Verification
             </h2>
 
             <div>
               <p className="mb-1.5 text-xs font-semibold text-slate-600">Entry Hash (SHA-256)</p>
-              <div className="break-all rounded-lg border border-[#e8d5aa] bg-white p-3 font-mono text-xs text-slate-600">
+              <div className="break-all rounded-lg border border-gold-soft bg-white p-3 font-mono text-xs text-slate-600">
                 {entry.entry_hash}
               </div>
             </div>
 
             <div>
               <p className="mb-1.5 text-xs font-semibold text-slate-600">Previous Hash (SHA-256)</p>
-              <div className="break-all rounded-lg border border-[#e8d5aa] bg-white p-3 font-mono text-xs text-slate-600">
+              <div className="break-all rounded-lg border border-gold-soft bg-white p-3 font-mono text-xs text-slate-600">
                 {entry.prev_hash}
               </div>
             </div>
@@ -290,10 +270,10 @@ export function Certificate() {
           {/* Footer */}
           <div className="mt-8 border-t border-slate-200 pt-8 text-center text-slate-500">
             <p className="text-xs font-medium">Generated: {new Date().toLocaleString()} UTC</p>
-            <p className="mt-1.5 text-[10px] sm:text-xs">
-              This certificate is generated from immutable audit records. Suitable for sharing with
-              outside counsel and regulatory bodies.
-            </p>
+<p className="mt-1.5 text-[10px] sm:text-xs">
+  This certificate is generated from immutable audit records for use in internal
+  compliance reviews and regulatory inquiries.
+</p>
             <button
               onClick={() => window.print()}
               className="no-print mx-auto mt-6 block rounded-lg bg-slate-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
@@ -322,10 +302,6 @@ export function Certificate() {
           * {
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
-          }
-          /* Ensure breaks don't happen inside cards */
-          .rounded-xl {
-            break-inside: avoid;
           }
         }
       `}</style>

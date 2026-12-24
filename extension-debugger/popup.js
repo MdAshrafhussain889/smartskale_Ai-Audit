@@ -67,14 +67,7 @@ async function handleLogin(username, password) {
   }
 
   try {
-    // Get backend URL from storage or default to the deployed backend
-    const backendUrl = await new Promise((resolve) => {
-      chrome.storage.local.get('backendUrl', (result) => {
-        resolve(result.backendUrl || 'https://ai-audit-trail.onrender.com');
-      });
-    });
-
-    const response = await fetch(`${backendUrl}/api/auth/login`, {
+    const response = await fetch(`${BACKEND_URL}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
@@ -92,6 +85,9 @@ async function handleLogin(username, password) {
       },
       () => {
         loadAuthUI();
+        // Anything captured while signed out was queued, not dropped —
+        // flush it now instead of waiting for the next alarm tick.
+        chrome.runtime.sendMessage({ type: 'FLUSH_QUEUE' });
       }
     );
   } catch (error) {
@@ -121,7 +117,7 @@ function showSignedIn(container, user) {
   const hint = document.createElement('p');
   hint.className = 'hint';
   hint.textContent =
-    'Captures Copilot / Claude chat messages via the Chrome debugger.';
+    'Captures Claude chat messages automatically on claude.ai.';
   hint.style.color = '#16a34a';
   hint.style.fontWeight = '500';
 
@@ -138,7 +134,7 @@ function escapeHtml(value) {
   });
 }
 
-const MONITORED_HOST = /^(https?):\/\/(copilot\.microsoft\.com|github\.com|claude\.ai)/i;
+const MONITORED_HOST = /^(https?):\/\/((www\.)?claude\.ai)/i;
 
 function renderStatus() {
   const line = document.getElementById('status-line');
@@ -147,18 +143,18 @@ function renderStatus() {
   chrome.runtime.sendMessage({ type: 'PING_CAPTURE' }, (response) => {
     if (chrome.runtime.lastError || !response) {
       line.innerHTML =
-        '<span class="dot"></span><span>Detector: Active (open Claude/Copilot to capture)</span>';
+        '<span class="dot"></span><span>Detector: Active (open Claude to capture)</span>';
       return;
     }
     if (response.lastError) {
+      const queuedSuffix = response.queueLength ? ` · queued: ${response.queueLength}` : '';
       line.innerHTML =
-        '<span class="dot dot-warn"></span><span>Capture error: ' + escapeHtml(response.lastError) + '</span>';
+        '<span class="dot dot-warn"></span><span>Capture error: ' +
+        escapeHtml(response.lastError + queuedSuffix) +
+        '</span>';
       return;
     }
     const parts = ['Detector: Active'];
-    if (response.attached) {
-      parts.push('· debugger attached');
-    }
     if (response.lastCaptureAt) {
       const secs = Math.max(0, Math.round((Date.now() - response.lastCaptureAt) / 1000));
       parts.push(
@@ -167,15 +163,17 @@ function renderStatus() {
     }
     if (response.diag) {
       parts.push(
-        `· ws:${response.diag.wsCreated}/${response.diag.sent}/${response.diag.recv}` +
-          ` in:${response.diag.inputs} cap:${response.diag.captures}`
+        `· in:${response.diag.inputs} cap:${response.diag.captures}`
       );
     }
+    if (response.queueLength) {
+      parts.push(`· queued: ${response.queueLength}`);
+    }
+    parts.push('· backend: ' + (response.backendUrl || ''));
+    parts.push('· POST: ' + (response.lastPostStatus || '—'));
     line.innerHTML = '<span class="dot"></span><span>' + escapeHtml(parts.join(' ')) + '</span>';
   });
 }
-
-// Backend URL Configuration
 
 document.addEventListener('DOMContentLoaded', () => {
   loadAuthUI();

@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
-import { ShieldCheck, Activity, Database, Bot } from 'lucide-react'
+import { ShieldCheck, Activity, Database, Bot, Terminal } from 'lucide-react'
 import { useAuth } from './AuthContext'
 import { LoginPage } from './LoginPage'
 import { NavBar } from './NavBar'
@@ -8,6 +8,7 @@ import { AuditTrail } from './AuditTrail'
 import { DatabaseViewer } from './DatabaseViewer'
 import { Certificate } from './Certificate'
 import { AgentAudit } from './AgentAudit'
+import { ClaudeCodeAudit } from './ClaudeCodeAudit'
 
 const AUDIT_ROLES = new Set(['compliance_officer', 'reviewer'])
 
@@ -16,6 +17,7 @@ const TABS = [
   { path: '/audit', label: 'Audit Trail', icon: ShieldCheck, requiresAudit: true },
   { path: '/database', label: 'Database', icon: Database, requiresAudit: true },
   { path: '/agent-audit', label: 'Agent Audit', icon: Bot, requiresAudit: true },
+  { path: '/claude-code-audit', label: 'Claude Code Audit', icon: Terminal, requiresAudit: true },
 ] as const
 
 function AppContent() {
@@ -26,7 +28,7 @@ function AppContent() {
   const activePath = '/' + (location.pathname.split('/')[1] || 'chat')
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#F4F7FB] font-body selection:bg-blue-200 selection:text-blue-900">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-surface font-body selection:bg-blue-200 selection:text-blue-900">
       <div className="shrink-0">
         <NavBar />
       </div>
@@ -93,6 +95,10 @@ function AppContent() {
           <Route
             path="/agent-audit"
             element={canViewAudit ? <AgentAudit /> : <Navigate to="/chat" replace />}
+          />
+          <Route
+            path="/claude-code-audit"
+            element={canViewAudit ? <ClaudeCodeAudit /> : <Navigate to="/chat" replace />}
           />
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>

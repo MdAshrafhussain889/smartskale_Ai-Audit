@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAuth } from './AuthContext'
-import { API_BASE_URL } from './config'
+import { apiFetch, throwApiError } from './api'
 import {
   Bot, Wrench, Brain, ChevronDown, RefreshCw, Layers,
   Search, Download, ChevronRight,
@@ -76,25 +76,22 @@ export function AgentAudit() {
     setExpandedRuns(newSet)
   }
 
-  const loadEvents = useCallback(async (reset = false) => {
+  const runQuery = useCallback(async (start: number) => {
     setIsLoading(true)
     setError('')
     try {
-      const currentOffset = reset ? 0 : offset
       const params = new URLSearchParams({
         limit: String(PAGE_SIZE),
-        offset: String(currentOffset),
+        offset: String(start),
       })
       if (filterType) params.set('event_type', filterType)
       if (searchQuery.trim()) params.set('search', searchQuery.trim())
 
-      const response = await fetch(`${API_BASE_URL}/api/agent-audit/events?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!response.ok) throw new Error('Failed to load agent audit events')
+      const response = await apiFetch(`/api/agent-audit/events?${params}`, token)
+      if (!response.ok) await throwApiError(response, 'Failed to load agent audit events')
       const data: AgentAuditEvent[] = await response.json()
 
-      if (reset) {
+      if (start === 0) {
         setEvents(data)
         setOffset(data.length)
       } else {
@@ -107,20 +104,23 @@ export function AgentAudit() {
     } finally {
       setIsLoading(false)
     }
-  }, [token, offset, filterType, searchQuery])
+  }, [token, filterType, searchQuery])
 
-  useEffect(() => { loadEvents(true) }, [filterType, searchQuery])
+  const loadFirstPage = useCallback(() => { void runQuery(0) }, [runQuery])
+  const loadMore = useCallback(() => { void runQuery(offset) }, [runQuery, offset])
+
+  useEffect(() => { void runQuery(0) }, [runQuery])
 
   useEffect(() => {
-    pollRef.current = setInterval(() => loadEvents(true), POLL_INTERVAL)
+    pollRef.current = setInterval(() => { void runQuery(0) }, POLL_INTERVAL)
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
-  }, [loadEvents])
+  }, [runQuery])
 
   useEffect(() => {
-    const onFocus = () => loadEvents(true)
+    const onFocus = () => { void runQuery(0) }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [loadEvents])
+  }, [runQuery])
 
   const filteredEvents = useMemo(() => events, [events])
 
@@ -293,7 +293,7 @@ export function AgentAudit() {
               />
             </div>
             <button
-              onClick={() => loadEvents(true)}
+              onClick={() => loadFirstPage()}
               disabled={isLoading}
               className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
             >
@@ -462,7 +462,7 @@ export function AgentAudit() {
       {hasMore && events.length > 0 && (
         <div className="flex justify-center">
           <button
-            onClick={() => loadEvents(false)}
+            onClick={() => loadMore()}
             disabled={isLoading}
             className="rounded-lg border border-slate-200 bg-white px-6 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
           >

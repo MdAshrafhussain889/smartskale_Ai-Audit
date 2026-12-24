@@ -1,28 +1,10 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useAuth } from './AuthContext'
-import { API_BASE_URL } from './config'
+import { apiFetch, throwApiError } from './api'
+import type { AuditEntry } from './types'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Database, Search, RefreshCw, ShieldAlert, Download } from 'lucide-react'
-
-type AuditEntry = {
-  id: number
-  response_id: string
-  timestamp_utc: string
-  source_type: string
-  user_id: string
-  user_display_name: string
-  ai_system: string
-  model_version: string
-  input_text: string
-  input_source: string
-  policy_invoked: string
-  reasoning_summary: string
-  output_text: string
-  downstream_action: string
-  parent_response_id: string | null
-  prev_hash: string
-  entry_hash: string
-  cost_per_response: number // Added cost field[cite: 1]
-}
 
 type DbQueryResponse = {
   entries: AuditEntry[]
@@ -41,7 +23,7 @@ const SORTABLE_COLS: { key: string; label: string }[] = [
   { key: 'model_version', label: 'Model' },
   { key: 'policy_invoked', label: 'Policy' },
   { key: 'response_id', label: 'Response ID' },
-  { key: 'cost_per_response', label: 'Cost per Response' }, // Added to sortable columns[cite: 1]
+  { key: 'cost_per_response', label: 'Cost per Response' },
   { key: 'downstream_action', label: 'Action' },
 ]
 
@@ -69,10 +51,8 @@ export function DatabaseViewer() {
         sort_dir: sortDir,
       })
       if (search) params.append('search', search)
-      const response = await fetch(`${API_BASE_URL}/api/db/audit-log-entries?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!response.ok) throw new Error('Failed to load data')
+      const response = await apiFetch(`/api/db/audit-log-entries?${params}`, token)
+      if (!response.ok) await throwApiError(response, 'Failed to load data')
       const result = await response.json()
       setData(result)
     } catch (err) {
@@ -84,6 +64,17 @@ export function DatabaseViewer() {
 
   useEffect(() => {
     fetchData()
+  }, [fetchData])
+
+  useEffect(() => {
+    // Poll for new rows (shadow-detector captures, chat logs) so the view
+    // reflects newly recorded events without requiring a manual refresh.
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchData()
+      }
+    }, 10000)
+    return () => clearInterval(interval)
   }, [fetchData])
 
   const handleSort = (key: string) => {
@@ -107,8 +98,9 @@ export function DatabaseViewer() {
       'id', 'response_id', 'timestamp_utc', 'source_type', 'user_id',
       'user_display_name', 'ai_system', 'model_version', 'input_text',
       'input_source', 'policy_invoked', 'reasoning_summary', 'output_text',
-      'downstream_action', 'parent_response_id', 'prev_hash', 'entry_hash',
-      'cost_per_response', // Added to CSV columns[cite: 1]
+      'downstream_action', 'parent_response_id', 'conversation_id',
+      'prev_hash', 'entry_hash',
+      'cost_per_response',
     ]
     const escape = (v: unknown) => {
       const s = String(v ?? '')
@@ -166,7 +158,7 @@ export function DatabaseViewer() {
             <button onClick={handleExportCsv} disabled={!data || data.entries.length === 0} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">
               <Download className="h-3.5 w-3.5" /> CSV
             </button>
-            <button onClick={fetchData} disabled={isLoading} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+            <button onClick={fetchData} disabled={isLoading} aria-label="Refresh" className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
               <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             </button>
           </div>
@@ -230,13 +222,13 @@ export function DatabaseViewer() {
                     <td className="px-3 py-2 font-medium text-slate-900">{entry.user_display_name}</td>
                     <td className="px-3 py-2 text-slate-700">{entry.ai_system}</td>
                     <td className="px-3 py-2 text-slate-600">{entry.model_version}</td>
-                    <td className="px-3 py-2 text-slate-600 max-w-[120px] truncate">{entry.policy_invoked}</td>
-                    <td className="px-3 py-2 font-mono text-blue-600 max-w-[100px] truncate">{entry.response_id.slice(0, 12)}</td>
+                    <td className="px-3 py-2 text-slate-600 max-w-[120px] truncate" title={entry.policy_invoked}>{entry.policy_invoked}</td>
+                    <td className="px-3 py-2 font-mono text-blue-600 max-w-[100px] truncate" title={entry.response_id}>{entry.response_id.slice(0, 12)}</td>
                     <td className="px-3 py-2 font-mono text-slate-800 whitespace-nowrap">
                       {entry.cost_per_response ? `$${Number(entry.cost_per_response).toFixed(6)}` : '$0.000000'}
                     </td>
-                    <td className="px-3 py-2 text-slate-600 max-w-[120px] truncate">{truncate(entry.downstream_action, 30)}</td>
-                    <td className="px-3 py-2 font-mono text-[10px] text-slate-400 max-w-[80px] truncate">{entry.entry_hash.slice(0, 10)}</td>
+                    <td className="px-3 py-2 text-slate-600 max-w-[120px] truncate" title={entry.downstream_action}>{truncate(entry.downstream_action, 30)}</td>
+                    <td className="px-3 py-2 font-mono text-[10px] text-slate-400 max-w-[80px] truncate" title={entry.entry_hash}>{entry.entry_hash.slice(0, 10)}</td>
                   </tr>
                 )
               })}
@@ -293,6 +285,7 @@ export function DatabaseViewer() {
                 <DetailField label="Cost per Response" value={entry.cost_per_response ? `$${Number(entry.cost_per_response).toFixed(6)}` : '$0.000000'} mono />
                 <DetailField label="Downstream Action" value={entry.downstream_action} />
                 <DetailField label="Parent Response ID" value={entry.parent_response_id || '—'} mono />
+                <DetailField label="Conversation ID" value={entry.conversation_id || '—'} mono />
                 <div className="col-span-full flex flex-col gap-1 mt-2">
                   <span className="font-semibold text-slate-500 uppercase tracking-wider">Input Text</span>
                   <div className="rounded-lg bg-white border border-slate-200 p-3 text-slate-800 whitespace-pre-wrap font-medium">{entry.input_text || 'N/A'}</div>
@@ -303,7 +296,11 @@ export function DatabaseViewer() {
                 </div>
                 <div className="col-span-full flex flex-col gap-1">
                   <span className="font-semibold text-slate-500 uppercase tracking-wider">Output Text</span>
-                  <div className="rounded-lg bg-white border border-slate-200 p-3 text-slate-800 whitespace-pre-wrap font-medium">{entry.output_text || 'N/A'}</div>
+                  <div className="rounded-lg bg-white border border-slate-200 p-3 text-slate-800 prose prose-sm prose-slate max-w-none prose-p:my-1 prose-pre:bg-slate-900 prose-pre:text-slate-100 prose-code:text-pink-600 prose-code:before:content-none prose-code:after:content-none">
+                    {entry.output_text ? (
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{entry.output_text}</ReactMarkdown>
+                    ) : 'N/A'}
+                  </div>
                 </div>
                 <div className="col-span-full flex flex-col gap-1 mt-2">
                   <span className="font-semibold text-slate-500 uppercase tracking-wider">Previous Hash</span>

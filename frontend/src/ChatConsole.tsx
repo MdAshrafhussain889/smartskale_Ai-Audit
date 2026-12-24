@@ -10,7 +10,7 @@ import {
   RotateCcw, User, Bot, PanelLeftClose, PanelLeft,
 } from 'lucide-react'
 import { useAuth } from './AuthContext'
-import { API_BASE_URL } from './config'
+import { apiFetch } from './api'
 
 type Message = {
   id: string
@@ -69,7 +69,7 @@ export function ChatConsole() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [showSidebar, setShowSidebar] = useState(true)
+  const [showSidebar, setShowSidebar] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches)
   const [isAtBottom, setIsAtBottom] = useState(true)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -80,18 +80,14 @@ export function ChatConsole() {
   // --- Conversation management ---
   const loadConversations = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/conversations`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const res = await apiFetch('/api/conversations', token)
       if (res.ok) setConversations(await res.json())
     } catch {}
   }, [token])
 
   const loadConversationMessages = useCallback(async (convId: string) => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/conversations/${convId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const res = await apiFetch(`/api/conversations/${convId}`, token)
       if (res.ok) {
         const data: { role: string; content: string; response_id?: string; created_at?: string }[] = await res.json()
         const msgs: Message[] = data.map((m, i) => ({
@@ -107,9 +103,9 @@ export function ChatConsole() {
 
   const createConversation = useCallback(async (title?: string) => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/conversations`, {
+      const res = await apiFetch('/api/conversations', token, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title }),
       })
       if (res.ok) {
@@ -125,9 +121,8 @@ export function ChatConsole() {
 
   const deleteConversation = useCallback(async (convId: string) => {
     try {
-      await fetch(`${API_BASE_URL}/api/conversations/${convId}`, {
+      await apiFetch(`/api/conversations/${convId}`, token, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       })
       setConversations((prev) => prev.filter((c) => c.id !== convId))
       if (activeConvId === convId) {
@@ -139,9 +134,9 @@ export function ChatConsole() {
 
   const saveMessage = useCallback(async (convId: string, role: string, content: string, responseId?: string) => {
     try {
-      await fetch(`${API_BASE_URL}/api/conversations/${convId}/messages`, {
+      await apiFetch(`/api/conversations/${convId}/messages`, token, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role, content, response_id: responseId }),
       })
     } catch {}
@@ -150,13 +145,18 @@ export function ChatConsole() {
   useEffect(() => { loadConversations() }, [loadConversations])
 
   useEffect(() => {
-    if (activeConvId && !isLoading) loadConversationMessages(activeConvId)
-  }, [activeConvId, loadConversationMessages, isLoading])
+    if (activeConvId) loadConversationMessages(activeConvId)
+  }, [activeConvId, loadConversationMessages])
 
   // Persist non-conversation messages
   useEffect(() => {
     if (!activeConvId) sessionStorage.setItem(storageKey(userId), JSON.stringify(messages))
   }, [messages, userId, activeConvId])
+
+  // Abort any in-flight stream when unmounting
+  useEffect(() => {
+    return () => abortRef.current?.abort()
+  }, [])
 
   // Scroll management
   useEffect(() => {
@@ -203,9 +203,9 @@ export function ChatConsole() {
     abortRef.current = controller
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/chat/stream`, {
+      const res = await apiFetch('/api/chat/stream', token, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text, conversation_id: convId }),
         signal: controller.signal,
       })
@@ -253,9 +253,9 @@ export function ChatConsole() {
       } else {
         // Fallback to non-streaming endpoint
         try {
-          const fallback = await fetch(`${API_BASE_URL}/api/chat`, {
+          const fallback = await apiFetch('/api/chat', token, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: text, conversation_id: convId }),
           })
           if (fallback.ok) {
@@ -268,8 +268,8 @@ export function ChatConsole() {
           } else {
             throw new Error('Both streaming and fallback failed')
           }
-        } catch {
-          setError(err instanceof Error ? err.message : 'Failed to send message')
+        } catch (fallbackErr) {
+          setError(fallbackErr instanceof Error ? fallbackErr.message : 'Failed to send message')
           setMessages((prev) => prev.filter((m) => m.id !== aiMsgId))
         }
       }
@@ -343,12 +343,13 @@ export function ChatConsole() {
       </div>
 
       {/* Main Chat Area */}
-      <div className="flex flex-1 min-w-0 flex-col overflow-hidden">
+      <div className="relative flex flex-1 min-w-0 flex-col overflow-hidden">
         {/* Header */}
         <header className="flex w-full shrink-0 items-center justify-between border-b border-slate-100 bg-white/95 px-4 py-3 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setShowSidebar(!showSidebar)}
+              aria-label={showSidebar ? 'Hide sidebar' : 'Show sidebar'}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
             >
               {showSidebar ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeft className="h-4 w-4" />}
@@ -518,7 +519,7 @@ export function ChatConsole() {
               <RotateCcw className="h-3 w-3" />
               Retry
             </button>
-            <button onClick={() => setError('')} className="shrink-0 text-red-400 hover:text-red-600">✕</button>
+            <button onClick={() => setError('')} aria-label="Dismiss error" className="shrink-0 text-red-400 hover:text-red-600">✕</button>
           </div>
         )}
 
@@ -549,6 +550,7 @@ export function ChatConsole() {
                   <button
                     onClick={() => handleSendMessage()}
                     disabled={!input.trim()}
+                    aria-label="Send message"
                     className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white transition-all hover:bg-blue-700 disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     <Send className="h-4 w-4" />

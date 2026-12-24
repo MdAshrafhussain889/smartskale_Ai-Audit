@@ -79,3 +79,8 @@ extension-debugger/*.pem
 
 # Built client distribution zip
 ai-audit-trail-extension-*.zip
+
+# Large local media / archives (not for git)
+*.mp4
+AI-Audit-Trail.zip
+resume.pdf

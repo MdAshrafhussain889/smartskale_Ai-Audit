@@ -1,23 +1,32 @@
 {
   "manifest_version": 3,
   "name": "AI Audit Trail - Shadow Detector (Debugger)",
-  "version": "0.3.0",
-  "description": "Logs shadow AI usage (ChatGPT, Copilot) via Chrome DevTools Protocol",
-  "permissions": ["tabs", "storage", "debugger"],
+  "version": "0.5.0",
+  "description": "Logs shadow AI usage via in-page fetch interception",
+  "permissions": ["storage", "alarms"],
   "host_permissions": [
+    "*://claude.ai/*",
+    "*://www.claude.ai/*",
     "http://localhost:*/*",
     "https://localhost:*/*",
-    "http://*/*",
-    "https://*/*",
-    "*://copilot.microsoft.com/*",
-    "*://github.com/*",
-    "*://claude.ai/*",
-    "*://chat.openai.com/*",
-    "*://chatgpt.com/*"
+    "https://ai-audit-trail.onrender.com/*"
   ],
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["*://claude.ai/*", "*://www.claude.ai/*"],
+      "js": ["capture-lib.js", "inject.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://claude.ai/*", "*://www.claude.ai/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "AI Audit Trail",

@@ -6,15 +6,16 @@ from typing import Optional
 from collections import defaultdict
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Depends, HTTPException, Header
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
 import io
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, text as sqlalchemy_text
 
-from models import init_db, get_db, AuditLogEntry, AgentAuditEvent, Conversation, ConversationMessage
+from models import init_db, get_db, SessionLocal, AuditLogEntry, AgentAuditEvent, Conversation, ConversationMessage
 from audit_service import create_audit_log_entry, verify_chain
 from chat_service import process_chat_message, process_chat_message_streaming
 from export_service import filter_entries, export_as_json, export_as_csv
@@ -23,8 +24,9 @@ from auth import (
     register_user,
     login_user,
     get_current_user,
+    get_ingest_principal,
     require_audit_access,
-    resolve_user_from_authorization,
+    IngestPrincipal,
     RegisterRequest,
     LoginRequest,
     UserResponse,
@@ -53,24 +55,60 @@ def privacy_policy():
             status_code=404,
         )
 
-allowed_origins_env = os.getenv("ALLOWED_ORIGINS")
-if allowed_origins_env:
-    origins = [origin.strip() for origin in allowed_origins_env.split(",") if origin.strip()]
-else:
-    origins = ["*"]
+def _build_cors_config() -> dict:
+    """Build the CORS middleware settings from the environment.
+
+    Production (ENV=production) requires an explicit ALLOWED_ORIGINS
+    allowlist; without one, startup fails so misconfiguration is loud.
+    ``"*"`` is only ever combined with ``allow_credentials=False``, so the
+    dangerous wildcard + credentials combination is impossible.
+    """
+    env = (os.getenv("ENV") or "development").strip().lower()
+    raw = os.getenv("ALLOWED_ORIGINS")
+
+    if raw:
+        origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    else:
+        origins = []
+
+    if origins:
+        allowlist = origins
+    elif env == "production":
+        raise RuntimeError(
+            "ALLOWED_ORIGINS must be set to an explicit comma-separated allowlist "
+            "when ENV=production (e.g. ALLOWED_ORIGINS=https://app.example.com)"
+        )
+    else:
+        allowlist = ["*"]
+
+    if allowlist == ["*"]:
+        if env == "production":
+            print("[WARNING] CORS allowing all origins (*) while ENV=production. "
+                  "Use an explicit ALLOWED_ORIGINS allowlist.")
+        allow_credentials = False
+    else:
+        allow_credentials = True
+
+    return {"allow_origins": allowlist, "allow_credentials": allow_credentials}
+
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
+    **_build_cors_config(),
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 try:
     init_db()
-except Exception as e:
-    print(f"[WARNING] Database initialization failed on startup: {e}")
+except Exception:
+    # A dead/unreachable database must be loud: the API still serves routes, but
+    # every write/read will 500, so log the full traceback instead of a one-liner.
+    import traceback
+    print("[ERROR] Database initialization failed on startup:")
+    traceback.print_exc()
+    if (os.getenv("ENV") or "development").strip().lower() == "production":
+        raise
 
 
 class CreateAuditLogRequest(BaseModel):
@@ -110,7 +148,10 @@ class AuditLogResponse(BaseModel):
     duration_ms: Optional[int] = None
     exit_code: Optional[int] = None
     hostname: Optional[str] = None
+    conversation_id: Optional[str] = None
     cost_per_response: Optional[float] = None
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
     prev_hash: str
     entry_hash: str
 
@@ -185,6 +226,7 @@ class DetectorEventRequest(BaseModel):
     user_display_name: Optional[str] = None
     user_note: Optional[str] = None
     model_version: Optional[str] = None
+    conversation_id: Optional[str] = None
     input_text: Optional[str] = None
     output_text: Optional[str] = None
 
@@ -200,6 +242,9 @@ class CliEventRequest(BaseModel):
     session_type: str = "command"  # "command" | "interactive"
     duration_ms: Optional[int] = None
     hostname: Optional[str] = None
+    # Stable per-event id chosen by the client. A retried delivery carrying the
+    # same id returns the existing entry instead of appending a duplicate.
+    client_event_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class AgentAuditEventItem(BaseModel):
@@ -238,11 +283,24 @@ class AgentAuditEventResponse(BaseModel):
     cost: Optional[float] = None
 
 
+def _database_status() -> str:
+    try:
+        db = SessionLocal()
+        try:
+            db.execute(sqlalchemy_text("SELECT 1"))
+        finally:
+            db.close()
+        return "ok"
+    except Exception as exc:
+        return f"unreachable: {type(exc).__name__}: {str(exc)[:200]}"
+
+
 @app.get("/health")
 def health():
     return {
         "status": "ok",
         "time_utc": datetime.now(timezone.utc).isoformat(),
+        "database": _database_status(),
     }
 
 
@@ -728,19 +786,12 @@ def clean_capture_text(text, max_words=100):
 @app.post("/api/detector/event", response_model=AuditLogResponse)
 def log_detector_event(
     request: DetectorEventRequest,
+    current_user: UserResponse = Depends(get_current_user),
     db: Session = Depends(get_db),
-    authorization: Optional[str] = Header(None),
 ):
-    user = resolve_user_from_authorization(authorization, db)
-    if user:
-        user_id = user.id
-        user_display_name = user.display_name
-    elif request.user_id and request.user_display_name:
-        user_id = request.user_id
-        user_display_name = request.user_display_name
-    else:
-        user_id = "unknown"
-        user_display_name = "Unidentified (extension not signed in)"
+    # Identity always comes from the verified session, never from the body.
+    user_id = current_user.id
+    user_display_name = current_user.display_name
 
     tab_title = (request.tab_title or "").strip() or "(untitled tab)"
     user_note = (request.user_note or "").strip()
@@ -786,7 +837,8 @@ def log_detector_event(
         policy_invoked="Shadow AI Usage Policy v0.1",
         reasoning_summary=reasoning_summary,
         output_text=output_text,
-        downstream_action=f"Shadow AI visit logged — {tab_title}",
+        downstream_action=downstream_action,
+        conversation_id=request.conversation_id,
         db=db,
     )
 
@@ -796,54 +848,108 @@ def log_detector_event(
 @app.post("/api/cli/events", response_model=AuditLogResponse)
 def log_cli_event(
     request: CliEventRequest,
+    principal: IngestPrincipal = Depends(get_ingest_principal),
     db: Session = Depends(get_db),
 ):
     """Log a terminal Claude Code interaction (one-shot or interactive session).
 
-    Identity comes from the payload (the wrapper resolves it from ~/.claude.json).
-    Entries ride the same immutable hash chain as every other audit record.
+    The caller must authenticate with either a valid user session (identity is
+    then derived server-side from the token) or the scoped SERVICE_API_KEY
+    (identity is taken from the payload, which is a claim from an
+    authenticated service wrapper). Entries ride the same immutable hash chain
+    as every other audit record.
     """
-    user_id = (request.user_id or "").strip() or "unknown"
-    user_display_name = (
-        (request.user_display_name or "").strip()
-        or (request.user_id or "").strip()
-        or "Unidentified CLI session"
-    )
+    if principal.kind == "user":
+        user_id = principal.user.id
+        user_display_name = principal.user.display_name
+    else:
+        user_id = (request.user_id or "").strip() or "unknown"
+        user_display_name = (
+            (request.user_display_name or "").strip()
+            or (request.user_id or "").strip()
+            or "Unidentified CLI session"
+        )
     question = (request.question or "").strip() or "(no question captured)"
     answer = (request.answer or "").strip()
     session_type = request.session_type or "command"
     hostname = (request.hostname or "").strip() or "unknown-host"
+    client_event_id = (request.client_event_id or "").strip() or None
 
-    entry = create_audit_log_entry(
-        source_type=request.source_type or "claude_code_cli",
-        user_id=user_id,
-        user_display_name=user_display_name,
-        ai_system=f"Claude Code ({session_type})",
-        model_version="claude (from wrapper)",
-        input_text=question,
-        input_source="terminal_cli",
-        policy_invoked="claude_code_usage_policy_v1",
-        reasoning_summary=(answer[:2000] if answer else "(no capture)"),
-        output_text=answer,
-        downstream_action=f"Claude Code session record ({session_type})",
-        session_id=request.session_id,
-        session_type=session_type,
-        duration_ms=request.duration_ms,
-        hostname=hostname,
-        db=db,
-    )
+    if client_event_id:
+        existing = _find_cli_event(db, client_event_id)
+        if existing is not None:
+            return _same_owner_or_conflict(existing, user_id)
+
+    try:
+        entry = create_audit_log_entry(
+            source_type=request.source_type or "claude_code_cli",
+            user_id=user_id,
+            user_display_name=user_display_name,
+            ai_system=f"Claude Code ({session_type})",
+            model_version="claude (from wrapper)",
+            input_text=question,
+            input_source="terminal_cli",
+            policy_invoked="claude_code_usage_policy_v1",
+            reasoning_summary=(answer[:2000] if answer else "(no capture)"),
+            output_text=answer,
+            downstream_action=f"Claude Code session record ({session_type})",
+            session_id=request.session_id,
+            session_type=session_type,
+            duration_ms=request.duration_ms,
+            hostname=hostname,
+            client_event_id=client_event_id,
+            db=db,
+        )
+    except IntegrityError:
+        # Two deliveries of the same event raced past the lookup above; the
+        # unique index let exactly one through. Answer the loser idempotently.
+        db.rollback()
+        existing = _find_cli_event(db, client_event_id) if client_event_id else None
+        if existing is None:
+            raise
+        return _same_owner_or_conflict(existing, user_id)
     return entry
+
+
+def _find_cli_event(db: Session, client_event_id: str):
+    return (
+        db.query(AuditLogEntry)
+        .filter(AuditLogEntry.client_event_id == client_event_id)
+        .first()
+    )
+
+
+def _same_owner_or_conflict(existing: AuditLogEntry, user_id: str) -> AuditLogEntry:
+    """Idempotent replay is only honoured for the entry's own author; returning
+    another user's entry would leak their prompt and answer to whoever guessed
+    the id."""
+    if existing.user_id != user_id:
+        raise HTTPException(status_code=409, detail="client_event_id already in use")
+    return existing
+
+
+@app.get("/api/cli/ping")
+def cli_ping(principal: IngestPrincipal = Depends(get_ingest_principal)):
+    """Credential check for the CLI audit client's ``selfcheck``.
+
+    Accepts exactly what ``POST /api/cli/events`` accepts and writes nothing to
+    the audit chain, so a misconfigured key is caught without polluting it.
+    """
+    return {"ok": True, "principal": principal.kind}
 
 
 @app.post("/api/agent-audit/events")
 def ingest_agent_audit_events(
     request: AgentAuditBatchRequest,
+    principal: IngestPrincipal = Depends(get_ingest_principal),
     db: Session = Depends(get_db),
 ):
     """
-    Ingest agent audit events (no authentication required for autonomous agents).
-    Agents (like Travel Planner) can POST their events here without a user token.
-    Reading these events via GET still requires authentication.
+    Ingest agent audit events.
+
+    Requires either a valid user session or the scoped SERVICE_API_KEY;
+    autonomous agents authenticate with the service key. Reading these events
+    via GET additionally requires the compliance/reviewer role.
     """
     ALLOWED_EVENT_TYPES = {"agent", "tool", "llm"}
     created = []

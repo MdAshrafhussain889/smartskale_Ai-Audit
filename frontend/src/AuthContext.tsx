@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import type { ReactNode } from 'react'
+import { onUnauthorized } from './api'
 
 export type User = {
   id: string
@@ -26,9 +27,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const storedToken = sessionStorage.getItem('auth_token')
     const storedUser = sessionStorage.getItem('auth_user')
     if (storedToken && storedUser) {
-      setToken(storedToken)
-      setUser(JSON.parse(storedUser))
+      try {
+        setToken(storedToken)
+        setUser(JSON.parse(storedUser))
+      } catch {
+        sessionStorage.removeItem('auth_token')
+        sessionStorage.removeItem('auth_user')
+      }
     }
+  }, [])
+
+  useEffect(() => {
+    onUnauthorized(logout)
   }, [])
 
   const login = (newUser: User, newToken: string) => {

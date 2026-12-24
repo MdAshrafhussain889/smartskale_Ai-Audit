@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAuth } from './AuthContext'
-import { API_BASE_URL } from './config'
+import { apiFetch, throwApiError } from './api'
+import type { AuditEntry } from './types'
+import { CHART_COLORS } from './palette'
 import {
   XAxis,
   YAxis,
@@ -30,29 +32,6 @@ function truncateWords(text: string, max: number): string {
     result += '\n```'
   }
   return result + '...'
-}
-
-type AuditEntry = {
-  id: number
-  response_id: string
-  timestamp_utc: string
-  source_type: string
-  user_id: string
-  user_display_name: string
-  ai_system: string
-  model_version: string
-  input_text: string
-  input_source: string
-  policy_invoked: string
-  reasoning_summary: string
-  output_text: string
-  downstream_action: string
-  parent_response_id: string | null
-  cost_per_response: number | null
-  prompt_tokens?: number
-  completion_tokens?: number
-  prev_hash: string
-  entry_hash: string
 }
 
 export function AuditTrail() {
@@ -89,14 +68,23 @@ export function AuditTrail() {
     return () => window.removeEventListener('focus', onFocus)
   }, [token])
 
+  useEffect(() => {
+    const interval = setInterval(() => {
+      // Refresh in the background so newly captured shadow-AI events show up
+      // shortly after they are recorded, not only on focus/manual refresh.
+      if (document.visibilityState === 'visible') {
+        loadEntries()
+      }
+    }, 10000)
+    return () => clearInterval(interval)
+  }, [token])
+
   const loadEntries = async () => {
     setIsLoading(true)
     setError('')
     try {
-      const response = await fetch(`${API_BASE_URL}/api/audit-logs?limit=100`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!response.ok) throw new Error('Failed to load entries')
+      const response = await apiFetch('/api/audit-logs?limit=100&exclude_source_types=claude_code_cli', token)
+      if (!response.ok) await throwApiError(response, 'Failed to load entries')
       const data = await response.json()
       setEntries(data)
       await hydrateReviewsFromEntries(data)
@@ -122,9 +110,7 @@ export function AuditTrail() {
 
   const loadReviews = async (responseId: string) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/audit-logs/${responseId}/reviews`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
+      const response = await apiFetch(`/api/audit-logs/${responseId}/reviews`, token)
       if (response.ok) {
         const data = await response.json()
         setReviews((prev) => ({ ...prev, [responseId]: data }))
@@ -151,9 +137,9 @@ export function AuditTrail() {
     setIsSubmittingReview(true)
     setError('')
     try {
-      const response = await fetch(`${API_BASE_URL}/api/audit-logs/${responseId}/review`, {
+      const response = await apiFetch(`/api/audit-logs/${responseId}/review`, token, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status, comment: reviewComment }),
       })
       if (!response.ok) throw new Error('Failed to submit review')
@@ -171,9 +157,7 @@ export function AuditTrail() {
     setIsVerifying(true)
     setError('')
     try {
-      const response = await fetch(`${API_BASE_URL}/api/audit-logs/verify`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const response = await apiFetch('/api/audit-logs/verify', token)
       if (!response.ok) throw new Error('Failed to verify chain')
       const data = await response.json()
       setVerifyResult(data)
@@ -186,14 +170,13 @@ export function AuditTrail() {
 
   const handleExport = async (format: 'json' | 'csv') => {
     const params = new URLSearchParams({ format })
+    params.append('exclude_source_types', 'claude_code_cli')
     if (filterSourceType) params.append('source_type', filterSourceType)
     if (fromDate) params.append('from_date', fromDate)
     if (toDate) params.append('to_date', toDate)
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/audit-logs/export?${params}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
+      const response = await apiFetch(`/api/audit-logs/export?${params}`, token)
       if (!response.ok) throw new Error('Export failed')
       const blob = await response.blob()
       const url = window.URL.createObjectURL(blob)
@@ -275,15 +258,13 @@ export function AuditTrail() {
         pending: pendingCount,
         flagged: flaggedCount,
         cost: totalCost,
-        complianceScore: filteredEntries.length ? Math.round((reviewedCount / (reviewedCount + flaggedCount || 1)) * 100) : 100
+        complianceScore: filteredEntries.length ? Math.round((reviewedCount / filteredEntries.length) * 100) : 100
       },
       timeSeries,
       users,
       models,
     }
   }, [filteredEntries, reviews])
-
-  const CHART_COLORS = ['#0f172a', '#b48600', '#64748b', '#10b981']
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-6 overflow-y-auto pb-8 scrollbar-thin scrollbar-thumb-slate-300">
@@ -303,7 +284,9 @@ export function AuditTrail() {
             <span className="text-[10px] font-bold uppercase tracking-wider">Verified Records</span>
             <ShieldCheck className="w-4 h-4 text-emerald-500" />
           </div>
-          <span className="text-2xl font-black text-emerald-600">100%</span>
+          <span className={`text-2xl font-black ${verifyResult?.valid === false ? 'text-red-600' : 'text-emerald-600'}`}>
+            {verifyResult?.valid === false ? '0%' : '100%'}
+          </span>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between">
@@ -422,10 +405,20 @@ export function AuditTrail() {
                   </div>
                 </div>
 
+                {/* Compliance Score */}
+                <div className="mt-2 pt-4 border-t border-slate-200 flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Compliance Score</span>
+                  <span className="text-sm font-black text-emerald-600 flex items-center gap-1"><Check className="w-4 h-4"/> {dashboardData.kpis.complianceScore}%</span>
+                </div>
+
                 {/* Audit Integrity Gauge */}
                 <div className="mt-2 pt-4 border-t border-slate-200 flex items-center justify-between">
                   <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Audit Integrity</span>
-                  <span className="text-sm font-black text-emerald-600 flex items-center gap-1"><ShieldCheck className="w-4 h-4"/> 100% Secure</span>
+                  {verifyResult?.valid === false ? (
+                    <span className="text-sm font-black text-red-600 flex items-center gap-1"><ShieldAlert className="w-4 h-4"/> Chain Compromised</span>
+                  ) : (
+                    <span className="text-sm font-black text-emerald-600 flex items-center gap-1"><ShieldCheck className="w-4 h-4"/> 100% Secure</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -522,7 +515,7 @@ export function AuditTrail() {
 
       {/* 4. LEDGER ENTRIES LIST */}
       <div className="pl-2 relative flex-1 min-h-0">
-        {isLoading ? (
+        {isLoading && entries.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-sm text-slate-500 font-medium">
             <RefreshCw className="h-5 w-5 animate-spin mr-2" /> Loading ledger entries...
           </div>
@@ -586,6 +579,13 @@ export function AuditTrail() {
                               <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider">Policy Invoked</span>
                               <span className="text-slate-900 font-medium">{entry.policy_invoked}</span>
                             </div>
+
+                            {entry.conversation_id && (
+                              <div className="flex flex-col gap-1">
+                                <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider">Conversation ID</span>
+                                <span className="font-mono text-xs text-slate-900 font-medium break-all">{entry.conversation_id}</span>
+                              </div>
+                            )}
 
                             <div className="col-span-1 md:col-span-2 flex flex-col gap-1 mt-2">
                               <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider">Input Text</span>

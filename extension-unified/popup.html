@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Audit Trail</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="app-header">
+        <span class="brand-icon" aria-hidden="true">🛡️</span>
+        <div>
+          <h1>AI Audit Trail</h1>
+          <p class="subtitle">Workplace AI Monitor</p>
+        </div>
+      </header>
+
+      <div class="status-card">
+        <div id="status-pill" class="status-pill">
+          <span class="dot"></span>
+          <span id="status-text">Starting up…</span>
+        </div>
+
+        <p class="platforms-line">
+          Monitoring
+          <span class="badge badge-claude">Claude</span>
+          <span class="badge badge-copilot">Copilot</span>
+        </p>
+
+        <p id="activity-line" class="activity-line">—</p>
+      </div>
+
+      <div id="auth-section"></div>
+
+      <details class="details-toggle">
+        <summary>Advanced details</summary>
+        <div class="details-body">
+          <p id="diag-line" class="mono-line"></p>
+          <p id="heartbeat-line" class="mono-line"></p>
+          <p id="backend-line" class="mono-line"></p>
+        </div>
+      </details>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

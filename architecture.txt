@@ -1,0 +1,119 @@
+flowchart TB
+    subgraph USERS["👥 Users"]
+        U1["👨‍💼 Compliance Officer / Reviewer"]
+        U2["👤 Regular User / Analyst"]
+        U3["👻 Shadow AI User (External)"]
+    end
+
+    subgraph FE["🖥️ FRONTEND — React 19 SPA"]
+        direction TB
+        FE1["Vite + TypeScript + Tailwind v4"]
+        FE2["Pages: LoginPage · ChatConsole · AuditTrail · DatabaseViewer · AgentAudit · Certificate"]
+        FE3["AuthContext (Bearer Token in sessionStorage)"]
+        FE4["config.ts → VITE_API_BASE_URL"]
+        FE1 --> FE2
+        FE3 --> FE2
+        FE4 --> FE1
+    end
+
+    subgraph EXT["🔌 EXTENSION — Chrome MV3 Shadow Detector"]
+        direction TB
+        EXT1["Manifest V3 Service Worker"]
+        EXT2["Chrome DevTools Protocol (debugger API)"]
+        EXT3["HTTP Interception Network.requestWillBeSent"]
+        EXT4["WebSocket Frame Sniffing"]
+        EXT5["Payload Parsing: ChatGPT · Copilot · Claude · Gemini"]
+        EXT6["Popup UI (Login + Backend URL config)"]
+        EXT7["chrome.storage.local"]
+        EXT1 --> EXT2
+        EXT2 --> EXT3
+        EXT2 --> EXT4
+        EXT3 --> EXT5
+        EXT4 --> EXT5
+        EXT6 --> EXT7
+    end
+
+    subgraph AGENT["🤖 AGENT — Streamlit + CrewAI"]
+        direction TB
+        AG1["Streamlit UI (Port 8501)"]
+        AG2["CrewAI Crew — Research · Planner · Budget"]
+        AG3["LLM: gpt-4o-mini"]
+        AG4["Weather Tool: OpenWeatherMap (mock fallback)"]
+        AG5["AuditCollector — Event Bus Listener"]
+        AG6["POST /api/agent-audit/events"]
+        AG1 --> AG2
+        AG2 --> AG3
+        AG2 --> AG4
+        AG2 --> AG5
+        AG5 --> AG6
+    end
+
+    subgraph BE["⚙️ BACKEND — FastAPI (Port 8000)"]
+        direction TB
+        BE1["main.py — All REST Endpoints"]
+        BE2["auth.py — Password hash + Bearer token + Roles"]
+        BE3["chat_service.py — OpenAI chat + SSE streaming"]
+        BE4["audit_service.py — Append-only + hash-chain creation"]
+        BE5["hashing.py — SHA-256 chain: prev_hash → entry_hash"]
+        BE6["review_service.py — Approve/flag workflow"]
+        BE7["export_service.py — JSON / CSV filters"]
+        BE8["pricing.py — Per-model cost table"]
+        BE9["Gunicorn + Uvicorn (Render deploy)"]
+
+        subgraph API["API Routes"]
+            API1["/api/auth/login"]
+            API2["/api/chat · /api/chat/stream"]
+            API3["/api/audit-logs · /verify"]
+            API4["/api/audit-logs/review approve | flag"]
+            API5["/api/detector/event"]
+            API6["/api/agent-audit/events"]
+            API7["/api/export · DB viewer · conversations"]
+        end
+
+        BE1 --> BE2
+        BE1 --> BE3
+        BE1 --> BE4
+        BE1 --> BE6
+        BE1 --> BE7
+        BE4 --> BE5
+    end
+
+    subgraph DB["🗄️ DATABASE — SQLAlchemy + SQLite/PostgreSQL"]
+        direction TB
+        DB1["users"]
+        DB2["auth_sessions"]
+        DB3["audit_log_entries (prev_hash + entry_hash)"]
+        DB4["agent_audit_events"]
+        DB5["conversations"]
+        DB6["conversation_messages"]
+        DB7["SQLite (dev) / Supabase PostgreSQL (prod)"]
+    end
+
+    subgraph EXT_SERVICES["🌐 EXTERNAL SERVICES"]
+        EXT_SVC1["OpenAI Chat Completions API"]
+        EXT_SVC2["OpenWeatherMap API"]
+        EXT_SVC3["Render (Backend deploy)"]
+        EXT_SVC4["Vercel (Frontend deploy)"]
+        EXT_SVC5["External AI Sites: ChatGPT · Copilot · Claude · Gemini"]
+    end
+
+    %% ===== CONNECTIONS =====
+    U1 -->|"Login / Review / View audit trail"| FE
+    U2 -->|"Chat · View DB"| FE
+    U3 -->|"Uses AI sites without authorization"| EXT_SVC5
+
+    FE -->|"REST + Bearer token"| API1
+    FE -->|"REST + SSE"| API2
+    FE -->|"REST (Bearer)"| API3
+    FE -->|"REST (Bearer)"| API4
+    FE -->|"REST + CSV"| API7
+
+    EXT -->|"POST /api/detector/event"| API5
+    EXT_SVC5 <-->|"Monitored via CDP debugger"| EXT
+
+    AGENT -->|"Requests weather data"| EXT_SVC2
+    AG3 -->|"LLM calls"| EXT_SVC1
+    AG6 -->|"REST (unauthenticated batch write)"| API6
+
+    BE -->|"OpenAI chat (REST + SSE)"| EXT_SVC1
+    BE1 -->|"SQLAlchemy ORM (CRUD, append-only)"| DB

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy - AI Audit Trail</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      margin: 0; background: #f8fafc; color: #1e293b; line-height: 1.6;
+    }
+    main { max-width: 780px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 1.7rem; margin: 0 0 4px; }
+    h2 { font-size: 1.15rem; margin: 32px 0 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+    p, li { font-size: 0.97rem; }
+    .meta { color: #64748b; font-size: 0.85rem; margin-bottom: 24px; }
+    a { color: #0f172a; }
+    .box { background: #f1f5f9; border-left: 3px solid #0f172a; padding: 12px 16px; border-radius: 4px; margin: 16px 0; }
+    ul { margin: 8px 0 8px 20px; }
+    code { background: #f1f5f9; padding: 1px 5px; border-radius: 3px; font-size: 0.92em; }
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark; }
+      body { background: #0f172a; color: #e2e8f0; }
+      h2 { border-bottom-color: #334155; }
+      .meta { color: #94a3b8; }
+      .box { background: #1e293b; border-left-color: #94a3b8; }
+      a { color: #93c5fd; }
+      code { background: #1e293b; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Privacy Policy</h1>
+  <p class="meta"><strong>AI Audit Trail — AI Usage Monitor</strong><br />
+  Last updated: September 14, 2026 &middot; Effective date: September 14, 2026</p>
+
+  <h2>1. Overview</h2>
+  <p>AI Audit Trail is a browser extension that records employee visits to external AI platforms (ChatGPT, Claude, Microsoft Copilot, GitHub Copilot) for enterprise compliance auditing. Its sole purpose is to detect unsanctioned ("shadow") AI usage and maintain an audit trail for governance teams.</p>
+
+  <h2>2. What data is collected</h2>
+  <p>When monitoring is enabled and you visit a supported AI platform, the extension records:</p>
+  <ul>
+    <li>The <strong>website you visited</strong> (the AI platform's hostname, e.g. <code>chat.openai.com</code>) — this is web browsing activity, restricted to the extension's single purpose.</li>
+    <li>The <strong>date and time</strong> of the visit.</li>
+    <li>The <strong>name of the AI platform</strong> (e.g. "ChatGPT", "Claude").</li>
+    <li>Your <strong>email address and username</strong>, if you sign in to the extension, used to attribute visit records to your account.</li>
+  </ul>
+  <p>The extension does <strong>not</strong> collect:</p>
+  <ul>
+    <li>Chat messages, prompts, questions, or AI responses.</li>
+    <li>Keystrokes, page content, or anything you type on any website.</li>
+    <li>WebSocket messages or clipboard data.</li>
+  </ul>
+
+  <h2>3. Authentication information</h2>
+  <p>Signing in uses the same organization account (email and password) for both the web application and this extension. The password is transmitted over HTTPS only to your organization's sign-in service during authentication and is <strong>never stored by the extension or on your device</strong>. After sign-in, the extension stores only an authentication token locally in Chrome's protected <code>storage.local</code> area to identify your visit records.</p>
+
+  <h2>4. How data is collected</h2>
+  <p>The extension uses the Chrome <code>tabs</code> API to observe navigation events. When a navigation to a supported AI platform completes, it sends a small event to your organization's compliance back end. The extension has no access to page content and cannot read anything typed into any website. Monitoring starts only after you affirmatively consent in the extension popup.</p>
+
+  <h2>5. How data is used</h2>
+  <p>Data is used solely to:</p>
+  <ul>
+    <li>Detect unsanctioned use of external AI platforms.</li>
+    <li>Maintain a tamper-evident audit trail for governance and security teams.</li>
+    <li>Generate aggregate compliance reports.</li>
+  </ul>
+  <p>Data is not used for advertising, profiling, credit decisions, or any purpose unrelated to compliance auditing, and no humans read individual records except authorized compliance personnel or when you request support.</p>
+
+  <h2>6. Storage and transmission</h2>
+  <ul>
+    <li><strong>Transmission:</strong> events are sent over HTTPS to your organization's back end, hosted on Render at <code>ai-audit-trail.onrender.com</code> (or another URL configured by your administrator).</li>
+    <li><strong>At-rest storage:</strong> records live in your organization's database as an append-only, hash-chained audit log.</li>
+    <li><strong>Audit dashboard:</strong> authorized personnel can view recorded events at <code>https://ai-audit-trail-ashy.vercel.app</code>.</li>
+    <li><strong>Local storage:</strong> your authentication token, consent status, and pause preference are stored locally in Chrome; no chat content is ever stored locally or transmitted.</li>
+  </ul>
+
+  <h2>7. Sharing and recipients</h2>
+  <p>Data is shared only within your organization: authorized <strong>compliance officers and reviewers</strong>, and <strong>system administrators</strong> who operate the back end. The hosting provider (Render Inc.) processes data solely as a processor. Data is never sold, rented, or shared with advertisers, data brokers, or any other third party.</p>
+
+  <h2>8. Limited Use disclosure</h2>
+  <p>The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
+
+  <h2>9. Data retention</h2>
+  <p>Records are retained as long as your organization's compliance policies require. You may request earlier deletion via the contact in Section 12.</p>
+
+  <h2>10. Your rights and choices</h2>
+  <ul>
+    <li><strong>Consent:</strong> monitoring begins only after you affirmatively consent in the popup.</li>
+    <li><strong>Opt out:</strong> pause or uninstall at any time; pausing stops all collection.</li>
+    <li><strong>Access, export, deletion:</strong> contact your organization's compliance administrator.</li>
+    <li><strong>Changes:</strong> if data practices change, you are notified in-app and consent is requested again.</li>
+  </ul>
+
+  <h2>11. Security</h2>
+  <p>All transmission uses HTTPS/TLS. Access to the audit back end requires authentication. The audit log is append-only and hash-chained. Your auth token is stored in Chrome's protected local storage and never sent in URLs or query parameters.</p>
+
+  <h2>12. Contact</h2>
+  <p>Questions or data-rights requests: <strong>smartskale001@gmail.com</strong> (privacy requests are routed to your organization's compliance administrator).</p>
+
+  <h2>13. Changes to this policy</h2>
+  <p>Updated versions are posted at this URL with a new "Last updated" date. Material changes are also disclosed in the extension and require re-consent.</p>
+</main>
+</body>
+</html>

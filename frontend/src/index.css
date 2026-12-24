@@ -5,6 +5,11 @@
 
 @theme {
   --color-ink: #050a14;
+  --color-navy: #0f172a;
+  --color-surface: #f4f7fb;
+  --color-gold: #c8a96a;
+  --color-gold-soft: #e8d5aa;
+  --color-gold-bg: #fdfaf3;
   --font-display: 'Geist Sans', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'Geist Sans', ui-sans-serif, system-ui, sans-serif;
 }
@@ -42,9 +47,8 @@
 
 html, body, #root {
   min-height: 100dvh;
-  background: var(--bg-primary);
+  background: var(--color-surface);
   margin: 0;
-  color: var(--text-primary);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -60,6 +64,7 @@ html, body, #root {
   padding: clamp(20px, 2vw, 32px);
   overflow: hidden;
   background: var(--bg-primary);
+  color: var(--text-primary);
   animation: pageIntro var(--transition-entrance) both;
 }
 

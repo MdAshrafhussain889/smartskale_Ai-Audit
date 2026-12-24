@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "AI Audit Trail - Workplace AI Monitor",
+  "version": "0.8.0",
+  "description": "Logs employee usage of Claude and Microsoft Copilot to your organization's AI audit trail for compliance and governance.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": [
+    "*://claude.ai/*",
+    "*://www.claude.ai/*",
+    "*://copilot.com/*",
+    "*://www.copilot.com/*",
+    "http://localhost:*/*",
+    "https://localhost:*/*",
+    "https://ai-audit-trail.onrender.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://claude.ai/*", "*://www.claude.ai/*"],
+      "js": ["capture-lib.js", "platform-adapters.js", "dom-fallback.js", "inject.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://copilot.com/*", "*://www.copilot.com/*"],
+      "js": ["capture-lib.js", "platform-adapters.js", "dom-fallback.js", "copilot-dom-capture.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://claude.ai/*", "*://www.claude.ai/*", "*://copilot.com/*", "*://www.copilot.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AI Audit Trail",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

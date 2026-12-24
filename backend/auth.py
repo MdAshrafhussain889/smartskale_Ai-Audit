@@ -1,4 +1,6 @@
 import hashlib
+import hmac
+import os
 import secrets
 import uuid
 from typing import Optional
@@ -190,3 +192,58 @@ def require_audit_access(
             detail="Audit Trail access requires compliance officer or reviewer role",
         )
     return current_user
+
+
+# ── Service-key authentication for ingestion endpoints ────────────────────
+
+def get_service_key() -> str:
+    """Server-side secret shared with non-interactive service clients.
+
+    Read at call time so tests can override via the environment.
+    """
+    return os.getenv("SERVICE_API_KEY") or os.getenv("AGENT_AUDIT_TOKEN") or ""
+
+
+class IngestPrincipal:
+    """Who authenticated an ingestion request: either an interactive user
+    session or a service API key."""
+
+    def __init__(self, kind: str, user: Optional[UserResponse] = None):
+        self.kind = kind  # "user" | "service"
+        self.user = user
+
+
+def _token_from_authorization(authorization: Optional[str]) -> Optional[str]:
+    if not authorization:
+        return None
+    parts = authorization.split()
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    return parts[1]
+
+
+def get_ingest_principal(
+    authorization: Optional[str] = Header(None),
+) -> IngestPrincipal:
+    """Authenticate an ingestion request.
+
+    Accepts either a valid user session token (Bearer) or the scoped
+    SERVICE_API_KEY. Rejects anonymous requests so nobody can forge audit
+    trail entries without credentials.
+    """
+    token = _token_from_authorization(authorization)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    service_key = get_service_key()
+    if service_key and hmac.compare_digest(token, service_key):
+        return IngestPrincipal(kind="service")
+
+    db = SessionLocal()
+    try:
+        user = resolve_user_from_authorization(authorization, db)
+        if not user:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        return IngestPrincipal(kind="user", user=user)
+    finally:
+        db.close()

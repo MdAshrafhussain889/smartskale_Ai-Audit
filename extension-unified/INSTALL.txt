@@ -1,0 +1,58 @@
+AI Audit Trail - Unified Detector Extension (v0.6.0)
+============================================================
+Platform-adapter architecture. Claude capture is active. A Microsoft
+Copilot adapter exists in the code but is DISABLED (no host permission,
+matchesRequest() always returns false) until a developer confirms
+copilot.com's real domain/wire format in a live browser — see
+docs/UNIFIED_EXTENSION_IMPLEMENTATION_PLAN.md in the repo root for the
+full rationale. This build does not replace extension-debugger/ or
+extension-client/; those are left untouched as a known-working fallback.
+
+INSTALLATION
+1. Unzip this folder anywhere on your computer (or use it directly from
+   the repo checkout).
+2. Open Chrome and go to:  chrome://extensions
+3. Turn ON "Developer mode" (toggle in the top-right corner).
+4. Click "Load unpacked" and select this folder.
+5. Click the extension icon in the Chrome toolbar.
+
+SIGN IN
+Use the account credentials provided by your organization administrator
+(same login as the web dashboard).
+
+When the popup shows "Detector: Active", the extension is logging Claude
+AI usage (claude.ai) to your organization's audit trail automatically.
+
+WHAT CHANGED FROM THE PREVIOUS (extension-client / extension-debugger) BUILD
+- The previous build silently dropped an entire capture (never queued,
+  never sent, no visible trace outside the page's own DevTools console)
+  whenever it could extract the user's input but not the AI's response,
+  or vice versa. That drop happened in TWO places in the old code
+  (inject.js and again in background.js) and is removed in both places
+  here. A partial capture is now queued and sent, tagged with a
+  capture_status (full / input_only / output_only / failed), instead of
+  vanishing.
+- A DOM-based fallback (dom-fallback.js) now tries to recover the AI's
+  response text from the page itself when network-level parsing fails,
+  instead of giving up.
+- Capture logic is now organized as one "adapter" per AI platform
+  (platform-adapters.js) instead of one hardcoded Claude-only parser, so
+  adding a platform later doesn't mean rewriting the transport layer.
+- The popup now shows a breakdown of how many captures were full vs.
+  partial vs. failed, which the previous popup could not show at all
+  (a dropped capture never reached its counters).
+
+NOTES
+- No configuration required; it always connects to the shared deployed
+  backend automatically. Just sign in and start using claude.ai.
+- Works only in Google Chrome / Chromium-based browsers.
+- Capture works via a content script that runs only on claude.ai pages to
+  read chat messages as they're sent/received. No Chrome "debugger" banner
+  is shown — this is silent by design (chrome.debugger/CDP was tried in
+  an earlier version of this project and abandoned because it does not
+  reliably capture streaming SSE responses; see the plan document).
+- If you go offline or sign out mid-session, captures are queued locally
+  (see the popup's "queued: N") and sent automatically once you're back
+  online / signed back in — nothing is lost.
+- Microsoft Copilot support is not yet enabled — see above.
+- This is a proof-of-concept tool for demonstration purposes.

@@ -11,8 +11,13 @@ load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
     # Fallback to a local SQLite database for fresh clones / developer machines.
-    # This prevents startup failures when DATABASE_URL is not provided.
-    DATABASE_URL = "sqlite:///./audit.db"
+    # Anchor the file to this module's directory so the database is the same
+    # regardless of the process working directory (a CWD-relative "./audit.db"
+    # silently creates a different file per launch directory).
+    _fallback_db = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "audit.db"
+    ).replace("\\", "/")
+    DATABASE_URL = f"sqlite:///{_fallback_db}"
 
 # If a bare postgresql:// URL is provided, try to ensure a compatible driver string
 if DATABASE_URL.startswith("postgresql://") and "+pg8000" not in DATABASE_URL and "+psycopg" not in DATABASE_URL:
@@ -65,6 +70,11 @@ class AuditLogEntry(Base):
     duration_ms = Column(Integer, nullable=True)
     exit_code = Column(Integer, nullable=True)
     hostname = Column(String, nullable=True)
+    conversation_id = Column(String, nullable=True, index=True)
+    # Client-supplied idempotency key (CLI audit client). Deliberately NOT part of
+    # the hashed fields: the unique index turns a retried delivery into a no-op
+    # instead of a permanent duplicate in the append-only chain. NULLs are distinct.
+    client_event_id = Column(String, nullable=True, unique=True, index=True)
     prompt_tokens = Column(Integer, nullable=True)
     completion_tokens = Column(Integer, nullable=True)
     cost_per_response = Column(Float, nullable=True)
@@ -118,11 +128,16 @@ class AuthSession(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
-def _migrate_old_schema():
-    """Rename decision_id columns to response_id if they still exist."""
-    inspector = inspect(engine)
+def _migrate_old_schema(bind=None):
+    """Rename decision_id columns to response_id if they still exist.
+
+    Optional ``bind`` allows callers/tests to target a specific engine;
+    defaults to the module-level engine.
+    """
+    bind = bind or engine
+    inspector = inspect(bind)
     columns = {c["name"] for c in inspector.get_columns("audit_log_entries")}
-    with engine.connect() as conn:
+    with bind.connect() as conn:
         if "decision_id" in columns:
             conn.execute(text("ALTER TABLE audit_log_entries RENAME COLUMN decision_id TO response_id"))
         if "parent_decision_id" in columns:
@@ -139,12 +154,22 @@ def _migrate_old_schema():
             conn.execute(text("ALTER TABLE audit_log_entries ADD COLUMN exit_code INTEGER"))
         if "hostname" not in columns:
             conn.execute(text("ALTER TABLE audit_log_entries ADD COLUMN hostname VARCHAR"))
+        if "conversation_id" not in columns:
+            conn.execute(text("ALTER TABLE audit_log_entries ADD COLUMN conversation_id VARCHAR"))
+        if "client_event_id" not in columns:
+            conn.execute(text("ALTER TABLE audit_log_entries ADD COLUMN client_event_id VARCHAR"))
+        # Same name SQLAlchemy gives the unique+index column, so create_all() and
+        # this migration never produce two indexes.
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_audit_log_entries_client_event_id "
+            "ON audit_log_entries (client_event_id)"
+        ))
         conn.commit()
 
     # Agent audit event schema migration
     try:
         agent_cols = {c["name"] for c in inspector.get_columns("agent_audit_events")}
-        with engine.connect() as conn:
+        with bind.connect() as conn:
             if "prompt_tokens" not in agent_cols:
                 conn.execute(text("ALTER TABLE agent_audit_events ADD COLUMN prompt_tokens INTEGER"))
             if "completion_tokens" not in agent_cols:
@@ -156,13 +181,27 @@ def _migrate_old_schema():
         pass
 
 
-def init_db():
-    _migrate_old_schema()
-    Base.metadata.create_all(bind=engine)
+def init_db(bind=None):
+    """Create tables, then apply legacy-schema migrations.
+
+    ``Base.metadata.create_all`` runs first so a brand-new database always
+    gets its tables even if the migration step fails (which must never block
+    startup). Optional ``bind`` allows tests to target a specific engine.
+    """
+    bind = bind or engine
+    Base.metadata.create_all(bind=bind)
+
+    try:
+        _migrate_old_schema(bind)
+    except Exception as e:
+        print(f"[WARNING] Legacy schema migration skipped: {e}")
 
     from auth import seed_demo_users
 
-    db = SessionLocal()
+    if bind is engine:
+        db = SessionLocal()
+    else:
+        db = sessionmaker(autocommit=False, autoflush=False, bind=bind)()
     try:
         seed_demo_users(db)
     finally:

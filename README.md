@@ -37,6 +37,7 @@ LegalBot/
 ├── frontend/              # React + TypeScript + Vite web app
 ├── extension-debugger/    # Chrome Manifest V3 shadow AI detector (debugger build)
 ├── travel_planner_agent/  # Streamlit App + CrewAI Agent with Audit Integration
+├── cli-audit/             # Claude Code CLI audit client (Node hooks + Windows installer)
 └── README.md
 ```
 
@@ -59,6 +60,9 @@ LegalBot/
   - **Content capture** (debugger build): records the prompt and AI response via the Chrome DevTools Protocol; markdown is stripped to plain text and truncated to the first 100 words before logging
 - Reads only tab URL/title for presence mode; no keystroke logging
 - Debounced — does not spam duplicate logs for the same page load
+- Captured events POST to the backend shown in the popup (`chrome.storage.local` → `backendUrl`, default deployed URL). For local development set the popup "Backend URL" to match the frontend, e.g. `http://localhost:8000`
+- Claude conversations are grouped by `conversation_id` (the conversation UUID from the chat URL) so exchanges can be tied to a thread
+- The Audit Trail / Database views poll every 10 s while visible, so newly captured shadow-AI events appear without a full page refresh
 
 ### 4. Cost Tracking Dashboard
 - Per-model pricing table (`pricing.py`): gpt-4o-mini, gpt-4o, gpt-4, gpt-3.5-turbo
@@ -91,6 +95,15 @@ The system includes a fully integrated autonomous "Travel Planner Agent" built w
   - **LLM Events**: Intercepts raw prompts and generated responses natively via a LangChain `BaseCallbackHandler`.
 - **Batch Processing**: Groups all traces into a single `run_id` and flushes them to the LegalBot backend upon completion.
 - **Agent Audit Dashboard**: A dedicated frontend UI (`AgentAudit.tsx`) that visualizes agent execution traces, KPIs, and color-coded event badges (Agent, Tool, LLM) grouped by run.
+
+### 9. Claude Code CLI Audit (Terminal)
+Audits your own **Claude Code** terminal usage (`claude`) transparently onto the same hash chain.
+- Uses Claude Code's official **hooks** (`UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`); nothing shadows or wraps the `claude` command, so it behaves exactly as normal.
+- Every turn is recorded as the exact prompt paired with the exact final answer (`claude -p` and interactive sessions alike) — a chained audit record with identity, session id, and duration.
+- Delivery is durable and exactly-once: events wait in a local spool until the backend confirms them (outages and bad keys delay, never lose), and a stable `client_event_id` makes replays idempotent server-side.
+- Dedicated **Claude Code Audit** frontend tab groups sessions and shows each Q&A exchange (CSV export included).
+- Install: `cd cli-audit && powershell -ExecutionPolicy Bypass -File install.ps1 -BackendUrl <url> -ApiKey <SERVICE_API_KEY>`; verify with `node %USERPROFILE%\.audit-cli\audit.js selfcheck`; uninstall via `uninstall.ps1`.
+- Full end-to-end guide (architecture, Mermaid flows, usage, troubleshooting): [`docs/CLAUDE-CODE-CLI-AUDIT.md`](docs/CLAUDE-CODE-CLI-AUDIT.md).
 
 ---
 
@@ -293,6 +306,22 @@ Cost estimation (`cost_per_response`) is computed separately from token usage pe
 ### Shadow Detector (auth optional)
 - `POST /api/detector/event` — Log browser extension event (visit or captured prompt/response)
 
+## Testing
+
+Run the backend test suite from any directory (`backend/conftest.py` pins a
+local SQLite database so the real `backend/.env` Postgres URL is never used):
+
+```bash
+cd backend
+python -m pytest                      # or: .venv\Scripts\python -m pytest (Windows)
+```
+
+- To run against a dedicated database instead, set `TEST_DATABASE_URL` first
+  (the default is `sqlite:///./test_audit.db`).
+- CI (`.github/workflows/ci.yml`) runs this on every push and PR, along with a
+  frontend production build (`VITE_API_BASE_URL` required) and extension
+  syntax checks.
+
 ---
 
 ## Deployment
@@ -304,7 +333,7 @@ Cost estimation (`cost_per_response`) is computed separately from token usage pe
 
 ### Frontend — Vercel
 - `frontend/vercel.json` rewrites all routes to `index.html` for SPA routing
-- Set `VITE_API_BASE_URL` to your deployed backend URL at build time
+- Set `VITE_API_BASE_URL` to your deployed backend URL at build time — the build **fails** if it's unset, so a misconfigured deploy is caught at build time instead of shipping a UI that calls `localhost:8000`
 
 ---
 
@@ -365,7 +394,7 @@ backend/
 ├── runtime.txt             # Python version pin
 ├── requirements.txt        # Python dependencies
 ├── .env.example            # Example env vars
-└── audit.db                # SQLite database (created on first run)
+└── audit.db                # Fallback SQLite DB; only created when DATABASE_URL is unset
 
 frontend/
 ├── src/

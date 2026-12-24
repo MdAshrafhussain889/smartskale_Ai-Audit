@@ -267,13 +267,13 @@ export function LoginPage() {
             <div>
               <div className="flex justify-between items-center mb-1.5 text-xs px-1">
                 <span className="sr-only">Password</span>
-                {mode === 'login' && <button type="button" className="text-blue-400 hover:text-blue-300 font-medium transition-colors duration-200">Forgot Password?</button>}
+                {mode === 'login' && <button type="button" aria-label="Forgot password" className="text-blue-400 hover:text-blue-300 font-medium transition-colors duration-200">Forgot Password?</button>}
               </div>
               <div className="field-shell group relative">
                 <LockKeyhole className="field-icon absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} strokeWidth={1.8} />
                 <input className="w-full bg-transparent border border-slate-700 rounded-xl pl-11 pr-11 py-3 text-base text-white peer" id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} placeholder=" " />
                 <label className="absolute left-11 text-slate-400 transition-all pointer-events-none peer-focus:-top-2.5 peer-focus:text-[11px] peer-focus:bg-slate-900 peer-focus:px-1.5" htmlFor="password">Password</label>
-                <button type="button" className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors duration-200" onClick={() => setShowPassword(!showPassword)}>
+                <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors duration-200" onClick={() => setShowPassword(!showPassword)}>
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
